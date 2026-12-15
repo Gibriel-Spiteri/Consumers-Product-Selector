@@ -644,6 +644,48 @@
     });
   }
 
+  // 1.6.2 (case 144253, SO715571: K-737-K-NA went on at the $214.42 sale price, not the $285.90 list): Kohler's page
+  // arrives with the sale price ("Current Price") but adds its "List Price" line a moment later by script, so a pick
+  // made in between took the sale price as the list. The page's own product data, there from the start, carries each
+  // SKU's list price ("priceList.KYS.price_d":285.9 in the object with "sku_s":"737-K-NA"); read it for the shown SKU.
+  // Checked on all 13 SO715571 models (12/15): equal to the List Price Kohler shows. "" when not found.
+  let kohlerListCache = { key: "", value: "" }; // the page watcher asks every 0.3 s: read once per SKU and page
+  function kohlerDataList(shownSku) {
+    const id = String(shownSku || "").replace(/^K-/i, "").trim();
+    if (!id) return "";
+    const cacheKey = `${location.href}|${id}|${document.scripts.length}`;
+    if (kohlerListCache.key === cacheKey) return kohlerListCache.value;
+    const value = kohlerDataListRead(id);
+    kohlerListCache = { key: cacheKey, value };
+    return value;
+  }
+  function kohlerDataListRead(id) {
+    let src = "";
+    try { src = [...document.scripts].map(s => s.textContent || "").join("\n").replace(/\\"/g, '"'); } catch { return ""; }
+    const key = `"sku_s":"${id}"`;
+    for (let at = src.indexOf(key); at >= 0; at = src.indexOf(key, at + key.length)) {
+      // The data object around this SKU: back to its "{", then forward to its "}".
+      let depth = 0, start = -1;
+      for (let i = at; i >= 0 && i > at - 200000; i--) {
+        const c = src[i];
+        if (c === "}") depth++;
+        else if (c === "{") { if (depth === 0) { start = i; break; } depth--; }
+      }
+      if (start < 0) continue;
+      depth = 0;
+      let end = -1;
+      for (let i = start; i < src.length && i < start + 400000; i++) {
+        const c = src[i];
+        if (c === "{") depth++;
+        else if (c === "}") { depth--; if (depth === 0) { end = i; break; } }
+      }
+      if (end < 0) continue;
+      const m = /"priceList\.KYS\.price_d":(\d+(?:\.\d+)?)/.exec(src.slice(start, end));
+      if (m && Number(m[1]) > 0) return m[1];
+    }
+    return "";
+  }
+
   // Kohler bundles (sweep 2): each item's SKU is in its link (?skuId=27009-BL) or, in the newer layout, its picture's alt
   // text (26290-CP); its finish under "Color/Finish:"; its price in the non-mobile price group.
   function kohlerParts(main) {
@@ -654,7 +696,10 @@
     // prices in by script, so each is scaled by the bundle's own list-to-sale ratio ($1,257.75 / $943.31); the items
     // then add up to the bundle's list price.
     const current = amountNum(amountOf(textOf(".product-detail-page__price-value")) || amountOf(textOf(".subtotal span")));
-    const list = amountNum(amountOf(anyText(".product-detail-page__list-value")));
+    // const list = amountNum(amountOf(anyText(".product-detail-page__list-value")));
+    // 1.6.2: before the "List Price" line is drawn, the bundle's list from the page data (else the ratio was 1 and every
+    // item went on at its sale price).
+    const list = amountNum(amountOf(anyText(".product-detail-page__list-value")) || kohlerDataList(textOf(".product-detail-page__sku-id")));
     const ratio = list && current && list > current ? list / current : 1;
     const total = list || current;
     const parts = boxes.map(b => {
@@ -1099,7 +1144,11 @@
       // price: () => amountOf(textOf(".product-detail-page__price-value")) || amountOf(textOf(".subtotal span")), // 1.5.6: a bundle's "Subtotal"
       // 1.5.7 (Gib 11/6, "Change the app to use the list price for items, not sales price"; reverses "Leave the Kohler
       // price" of 11/5): the "List Price $946.90" under the sale price ("Current Price $710.17", Spacity K-28020-TBH-0).
-      price: () => amountOf(anyText(".product-detail-page__list-value")) || amountOf(textOf(".product-detail-page__price-value")) || amountOf(textOf(".subtotal span")),
+      // price: () => amountOf(anyText(".product-detail-page__list-value")) || amountOf(textOf(".product-detail-page__price-value")) || amountOf(textOf(".subtotal span")),
+      // 1.6.2 (case 144253): the list from the page data until the "List Price" line is drawn, so the sale price
+      // ("Current Price") is only used when Kohler gives no list at all.
+      price: () => amountOf(anyText(".product-detail-page__list-value")) || kohlerDataList(textOf(".product-detail-page__sku-id"))
+        || amountOf(textOf(".product-detail-page__price-value")) || amountOf(textOf(".subtotal span")),
       name: () => textOf("h1"),
       // 1.5.6 (sweep 2, 11/6): a bundle (BNDL-K0002: spout + handles) lists its items with their own SKU, finish and
       // price, adding up to its price; each goes on as its own line. The newer bundle layout (BNDL-K0059) picks the finish

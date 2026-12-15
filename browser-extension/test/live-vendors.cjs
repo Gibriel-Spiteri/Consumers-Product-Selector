@@ -471,6 +471,33 @@ async function readPanel(page) {
       }
     }
 
+    // 1.6.2 (case 144253): on a slow connection Kohler shows its sale price before it adds the "List Price" line; the
+    // panel must show the list price from the first moment (1.6.1 showed the sale price for about 5 s).
+    if (!only.length || only.includes("kohler-early")) {
+      const kp = await ctx.newPage();
+      try {
+        const cdp = await ctx.newCDPSession(kp);
+        await cdp.send("Network.enable");
+        await cdp.send("Network.emulateNetworkConditions", { offline: false, latency: 600, downloadThroughput: 120 * 1024, uploadThroughput: 60 * 1024 });
+        await kp.goto("https://www.kohler.com/en/products/showers/shop-shower-trims-valves/mastershower-2-or-3-way-diverter-valve-737-k", { waitUntil: "commit", timeout: 90000 });
+        const host = kp.locator("[data-consumers-quote-helper]");
+        await host.locator(".fab").waitFor({ state: "visible", timeout: 90000 });
+        await host.locator(".fab").click();
+        await host.locator(".panel").waitFor({ state: "visible", timeout: 30000 });
+        const early = await host.locator(".price").inputValue();
+        const listShownEarly = await kp.evaluate(() => !!document.querySelector(".product-detail-page__list-value"));
+        await kp.locator(".product-detail-page__list-value").first().waitFor({ state: "attached", timeout: 60000 });
+        const shownList = await kp.evaluate(() => (document.querySelector(".product-detail-page__list-value").textContent.match(/\$\s?([\d,]+(?:\.\d{1,2})?)/) || [])[1]);
+        const shownNow = await kp.evaluate(() => { const e = document.querySelector(".product-detail-page__price-value"); return e ? (e.textContent.match(/\$\s?([\d,]+(?:\.\d{1,2})?)/) || [])[1] : null; });
+        const ok = Number(early) > 0 && Math.abs(Number(early) - Number(String(shownList).replace(/,/g, ""))) < 0.005;
+        record("kohler-early", ok, `K-737-K-NA, slow network: panel ${early} before Kohler drew its list (${listShownEarly ? "already drawn" : "not drawn yet"}); Kohler list ${shownList}, current ${shownNow}`);
+      } catch (e) {
+        record("kohler-early", false, `error: ${String(e.message || e).split("\n")[0]}`);
+      } finally {
+        await kp.close();
+      }
+    }
+
     // The Product Selector's page hands the extension the vendor sites and their Types, as the signed-in app does.
     const app = await ctx.newPage();
     await app.goto(APP, { waitUntil: "domcontentloaded", timeout: 60000 });
