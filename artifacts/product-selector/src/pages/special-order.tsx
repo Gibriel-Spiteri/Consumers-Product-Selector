@@ -8,6 +8,7 @@ import { useQuoteList } from "@/context/quote-list-context";
 import { useVendorPicks } from "@/context/vendor-picks-context";
 import { specialOrderLookupRetry } from "@/lib/special-order-query";
 import { prefillFromPick, type VendorPick } from "@/lib/vendor-picks";
+import { useSmartAddSites } from "@/hooks/use-smartadd-sites";
 import { quoteHelperStatus } from "@/lib/quote-helper";
 import { useQuoteHelperInfo } from "@/hooks/use-quote-helper-info";
 
@@ -42,6 +43,7 @@ export default function SpecialOrderPage() {
   const { done } = useVendorPicks();
   const [activePick, setActivePick] = useState<VendorPick | null>(null);
   const lines = useGetSpecialOrderProductLines({ query: { queryKey: getGetSpecialOrderProductLinesQueryKey(), ...specialOrderLookupRetry } });
+  const siteSettings = useSmartAddSites(); // 12/18: Admin > SmartAdd Sites, for the lines of an added site
   const formTop = useRef<HTMLDivElement>(null);
   const loadPick = (pick: VendorPick) => {
     setActivePick(pick);
@@ -83,7 +85,8 @@ export default function SpecialOrderPage() {
         key={formKey}
         collapsible
         categoriesAboveForm={!activePick}
-        prefill={activePick ? prefillFromPick(activePick, lines.data ?? []) : undefined}
+        // prefill={activePick ? prefillFromPick(activePick, lines.data ?? []) : undefined}
+        prefill={activePick ? prefillFromPick(activePick, lines.data ?? [], siteSettings.data) : undefined}
         onCancel={() => {
           // Cancelling a vendor pick returns to the blank form; the pick stays waiting.
           if (activePick) {

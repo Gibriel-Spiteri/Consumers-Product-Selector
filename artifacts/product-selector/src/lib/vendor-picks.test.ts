@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { SpecialOrderProductLine } from "@workspace/api-client-react";
 import { collDesc, missingDetails, parsePicksMessage, prefillFromPick, productLineForPick, productLinesForPick, quoteInputFromPick, registrableDomain, suggestType, vendorSites } from "./vendor-picks";
+import { offDomains, type SmartAddSiteSettings } from "./smartadd-sites";
 
 const line = (id: string, name: string, websiteUrl: string | null): SpecialOrderProductLine => ({
   id, name, netsuiteItemId: `item-${id}`, sku: `SP-${name}`, websiteUrl, categories: [], costMultiplier: 1, retailMultiplier: 1, crdMultiplier: 1,
@@ -173,4 +174,70 @@ test("the new pick fields are taken only when well-formed", () => {
   assert.deepEqual([q.productLineId, q.typeId, q.collection], [undefined, undefined, undefined]);
   assert.deepEqual(vendorSites([{ ...line("88", "DELTA", "https://www.deltafaucet.com/"), types: [{ id: "5", name: "KITCHEN FAUCET", requiresAttachment: false }] }])[0].types,
     [{ id: "5", name: "KITCHEN FAUCET", requiresAttachment: false }]);
+});
+
+// Admin > SmartAdd Sites (12/18): sites turned off or added in the Product Selector, not in NetSuite.
+const settings = (s: Partial<SmartAddSiteSettings>): SmartAddSiteSettings => ({ disabledDomains: [], extraSites: [], updatedAt: null, updatedBy: null, ...s });
+const BRIZO_LINE = line("103", "BRIZO", "https://www.brizo.com/");
+const withBrizo = [...lines, BRIZO_LINE];
+const dfcpro = { domain: "dfcpro.com", enabled: true, productLineId: "", brands: [{ brand: "Delta", productLineId: "88" }, { brand: "Brizo", productLineId: "103" }], note: "" };
+
+test("no SmartAdd settings: the extension gets exactly the NetSuite list", () => {
+  assert.deepEqual(vendorSites(lines, settings({})), vendorSites(lines));
+  assert.deepEqual(vendorSites(lines, null), vendorSites(lines));
+  assert.deepEqual(offDomains(null), []);
+});
+
+test("a NetSuite website turned off is not sent to the extension, for every line on it", () => {
+  const out = vendorSites(lines, settings({ disabledDomains: ["craftandmain.com", "kohler.com"] }));
+  assert.deepEqual(out.map(s => s.websiteUrl), ["https://www.deltafaucet.com/"]);
+  assert.deepEqual(offDomains(settings({ disabledDomains: ["kohler.com", "craftandmain.com"] })), ["craftandmain.com", "kohler.com"]);
+});
+
+test("an added site is sent on its own address with its line's Types, and a brand map with each brand", () => {
+  const typed = withBrizo.map(l => (l.id === "88" ? { ...l, types: [{ id: "5", name: "KITCHEN FAUCET", requiresAttachment: false }] } : l));
+  const out = vendorSites(typed, settings({ extraSites: [
+    { domain: "deltaparts.example", enabled: true, productLineId: "88", brands: [], note: "" },
+    dfcpro,
+    { domain: "off.example", enabled: false, productLineId: "808", brands: [], note: "" },
+    { domain: "gone.example", enabled: true, productLineId: "999", brands: [], note: "" }, // no longer a special-order line
+  ] }));
+  const added = out.slice(withBrizo.filter(l => l.websiteUrl).length);
+  assert.deepEqual(added.map(s => [s.websiteUrl, s.productLineId, s.brand ?? ""]), [
+    ["https://deltaparts.example/", "88", ""],
+    ["https://dfcpro.com/", "88", "Delta"],
+    ["https://dfcpro.com/", "103", "Brizo"],
+  ]);
+  assert.deepEqual(added[0].types, [{ id: "5", name: "KITCHEN FAUCET", requiresAttachment: false }]);
+  assert.equal("brand" in out[0], false); // NetSuite entries are unchanged
+  assert.deepEqual(offDomains(settings({ disabledDomains: ["dfcpro.com"], extraSites: [{ ...dfcpro, enabled: false }] })), ["dfcpro.com"]);
+  // A site turned off as built in but added (and on) here: the added entry decides, so it is not reported off.
+  assert.deepEqual(offDomains(settings({ disabledDomains: ["dfcpro.com"], extraSites: [dfcpro] })), []);
+});
+
+test("a pick from an added site is filed under its line, or the line chosen in the panel among the brands'", () => {
+  const sites = settings({ extraSites: [dfcpro, { domain: "deltaparts.example", enabled: true, productLineId: "88", brands: [], note: "" }] });
+  const parts = { ...pick, vendorDomain: "deltaparts.example" };
+  assert.deepEqual(productLinesForPick(parts, withBrizo), []);
+  assert.equal(productLineForPick(parts, withBrizo, sites)?.name, "DELTA");
+  const fromDfc = { ...pick, vendorDomain: "dfcpro.com" };
+  assert.deepEqual(productLinesForPick(fromDfc, withBrizo, sites).map(l => l.name), ["DELTA", "BRIZO"]);
+  assert.equal(productLineForPick({ ...fromDfc, productLineId: "103" }, withBrizo, sites)?.name, "BRIZO");
+  assert.equal(productLineForPick(fromDfc, withBrizo, sites), null); // no line chosen (Peerless page): the rep chooses
+  assert.equal(prefillFromPick({ ...fromDfc, productLineId: "88" }, withBrizo, sites).netsuiteItemId, "item-88");
+  // SmartAdd 1.6.3's built-in rule files dfcpro.com picks under the brand's own site: still the NetSuite line.
+  assert.equal(productLineForPick({ ...pick, vendorDomain: "brizo.com" }, withBrizo, sites)?.name, "BRIZO");
+});
+
+test("turning a site off does not unfile picks already taken there, nor does turning an added site off", () => {
+  const sites = settings({ disabledDomains: ["kohler.com"], extraSites: [{ ...dfcpro, enabled: false, productLineId: "808", brands: [] }] });
+  assert.equal(productLineForPick(pick, lines, sites)?.name, "KOHLER");
+  assert.equal(productLineForPick({ ...pick, vendorDomain: "dfcpro.com" }, lines, sites)?.name, "KOHLER");
+});
+
+test("an added line on a NetSuite website joins its lines, so the rep or the panel chooses", () => {
+  const sites = settings({ extraSites: [{ domain: "kohler.com", enabled: true, productLineId: "88", brands: [], note: "" }] });
+  assert.deepEqual(productLinesForPick(pick, lines, sites).map(l => l.name), ["KOHLER", "DELTA"]);
+  assert.equal(productLineForPick(pick, lines, sites), null);
+  assert.equal(productLineForPick({ ...pick, productLineId: "88" }, lines, sites)?.name, "DELTA");
 });
