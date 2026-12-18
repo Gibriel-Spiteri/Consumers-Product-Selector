@@ -272,6 +272,11 @@ export default function AdminSmartAddSitesSection() {
                           ))}
                           {s.brands.length > 0 && !s.productLineId && <span className="block text-xs text-gray-400">Other brands' pages: the rep chooses the line.</span>}
                           {netsuiteSites.some(n => n.domain === s.domain) && <span className="block text-xs text-gray-400">Also a NetSuite website: its lines are offered too.</span>}
+                          {BUILT_IN_SITES.some(b => b.domain === s.domain) && (
+                            <span className="block text-xs text-gray-400">
+                              Built into SmartAdd: before 1.6.4 its built-in brands still apply, and turning it off or removing it needs 1.6.4 or later.
+                            </span>
+                          )}
                         </td>
                         <td className="px-3 py-2">
                           <OnOff checked={s.enabled} disabled={saving || (s.enabled && lastOne)} title={s.enabled && lastOne ? LAST_ONE : undefined}
