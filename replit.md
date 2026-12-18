@@ -197,6 +197,10 @@ Browser-based quote list with NetSuite estimate push capability:
 - **Input validation**: netsuiteId must be positive numeric, quantity must be positive integer; SuiteQL wildcards escaped
 - **204 handling**: `netsuiteRequest()` handles 204 No Content responses from NetSuite PATCH operations
 
+### SmartAdd Sites (Admin)
+
+Admin > SmartAdd Sites controls which vendor websites the Consumers SmartAdd browser extension runs on, without editing NetSuite product lines (12/18/2026). Settings live in `app_settings` under key `smartadd_sites` (JSON; no schema change). `GET /api/smartadd/sites` (signed-in employee), `PUT /api/admin/smartadd/sites` (admin). The page merges them into the vendor-site list it sends the extension and into pick matching (`artifacts/product-selector/src/lib/vendor-picks.ts`). Details: `browser-extension/README.md`.
+
 ### `scripts` (`@workspace/scripts`)
 
 Utility scripts package. Each script is a `.ts` file in `src/` with a corresponding npm script in `package.json`. Run scripts via `pnpm --filter @workspace/scripts run <script>`. Scripts can import any workspace package (e.g., `@workspace/db`) by adding it as a dependency in `scripts/package.json`.

@@ -9,6 +9,8 @@ import {
   FROM_EXTENSION, parsePicksMessage, postToExtension, productLineForPick, quoteInputFromPick, vendorSites, type VendorPick,
 } from "@/lib/vendor-picks";
 import { cleanVersion } from "@/lib/quote-helper";
+import { offDomains } from "@/lib/smartadd-sites";
+import { useSmartAddSites } from "@/hooks/use-smartadd-sites";
 
 interface VendorPicksContextType {
   extensionReady: boolean;
@@ -52,9 +54,18 @@ export function VendorPicksProvider({ children }: { children: ReactNode }) {
   }, []);
 
   // Keep the extension's vendor list in step with NetSuite's product lines (it only runs on these websites).
+  // useEffect(() => {
+  //   if (extensionReady && lines.data?.length) postToExtension("vendor-sites", { sites: vendorSites(lines.data) });
+  // }, [extensionReady, lines.data]);
+  // 12/18: with Admin > SmartAdd Sites applied (sites turned off, sites added). Sent only once those settings are in:
+  // the NetSuite list alone would turn the switched-off sites back on until the next open. If they cannot be read,
+  // nothing is sent and the extension keeps the list it has.
+  const siteSettings = useSmartAddSites(extensionReady);
   useEffect(() => {
-    if (extensionReady && lines.data?.length) postToExtension("vendor-sites", { sites: vendorSites(lines.data) });
-  }, [extensionReady, lines.data]);
+    if (extensionReady && lines.data?.length && siteSettings.data) {
+      postToExtension("vendor-sites", { sites: vendorSites(lines.data, siteSettings.data), offDomains: offDomains(siteSettings.data) });
+    }
+  }, [extensionReady, lines.data, siteSettings.data]);
 
   const done = useCallback((id: string) => {
     setPicks(prev => prev.filter(p => p.id !== id));
@@ -69,12 +80,16 @@ export function VendorPicksProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const all = lines.data;
     if (!all?.length) return;
+    // 12/18: picks are filed only once the SmartAdd site settings are in (or could not be read), so a site added there
+    // that shares a NetSuite website does not get its picks filed under the NetSuite line alone.
+    if (siteSettings.isPending) return;
     for (const pick of picks) {
       if (taken.current.has(pick.id)) continue;
       // const candidates = productLinesForPick(pick, all);
       // if (candidates.length !== 1) continue;
       // The line chosen in the extension (Foremost has several on one site), else the site's only line.
-      const line = productLineForPick(pick, all);
+      // const line = productLineForPick(pick, all);
+      const line = productLineForPick(pick, all, siteSettings.data); // 12/18: and the sites added in Admin > SmartAdd Sites
       if (!line) continue;
       taken.current.add(pick.id);
       // The product lines carry their Types since 11/4; older cached answers fall back to the per-line call.
@@ -95,7 +110,8 @@ export function VendorPicksProvider({ children }: { children: ReactNode }) {
           done(pick.id);
         });
     }
-  }, [picks, lines.data, addSpecialOrder, done, queryClient]);
+  // }, [picks, lines.data, addSpecialOrder, done, queryClient]);
+  }, [picks, lines.data, siteSettings.isPending, siteSettings.data, addSpecialOrder, done, queryClient]);
   const waiting = picks.filter(p => !taken.current.has(p.id));
 
   // return <VendorPicksContext.Provider value={{ extensionReady, extensionVersion, picks, done }}>{children}</VendorPicksContext.Provider>;

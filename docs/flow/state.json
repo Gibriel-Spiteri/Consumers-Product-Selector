@@ -5,7 +5,7 @@
     "eyebrow": "Consumers Kitchen & Bath · Product Selector guide",
     "title": "From a vendor's website, or a Quote List with no estimate or revision yet, to priced lines in NetSuite",
     "lede": "Where each step happens: on the vendor's own website with the customer, in the Consumers SmartAdd browser extension (Edge or Chrome), in the Product Selector on the sales PC, and in NetSuite. Part 2 starts a new estimate from the Quote List through NetSuite's Customer Search; part 3 starts a new Sales Order Revision with the Quote List on it. Click any numbered box to read its exact buttons.",
-    "meta": "Mapped from the code on 11/5/2026: Product Selector Special Order page, Quote List and the Consumers SmartAdd extension 1.5.3 (1.5.4 on 11/6: newest copy wins; 1.5.5: kits split into parts, Flusso finish squares; 1.5.6: kits on every vendor after sweep 2; 1.5.7: list price, Report issue; 1.5.8: report as the signed-in rep; 1.5.9: the Report an Issue form matches the site's, with a screenshot; 1.5.10: renamed Consumers SmartAdd, was Consumers QuickAdd; 1.5.11: Richelieu's list price from the server). Part 2 mapped from the code on 11/11/2026: Quote List New Estimate and the Customer Search pop-up (Employee Appointments Suitelet). SmartAdd 1.6.1 dropped the \"Confirm all Information Above\" line. Part 3 (New SOR) mapped from the code on 11/12/2026. On 11/13/2026 Send to NetSuite (one search box for an ES, SO or SOR number, listing only records that can take items) became the Quote List's default; the classic Push to is one click away."
+    "meta": "Mapped from the code on 11/5/2026: Product Selector Special Order page, Quote List and the Consumers SmartAdd extension 1.5.3 (1.5.4 on 11/6: newest copy wins; 1.5.5: kits split into parts, Flusso finish squares; 1.5.6: kits on every vendor after sweep 2; 1.5.7: list price, Report issue; 1.5.8: report as the signed-in rep; 1.5.9: the Report an Issue form matches the site's, with a screenshot; 1.5.10: renamed Consumers SmartAdd, was Consumers QuickAdd; 1.5.11: Richelieu's list price from the server). Part 2 mapped from the code on 11/11/2026: Quote List New Estimate and the Customer Search pop-up (Employee Appointments Suitelet). SmartAdd 1.6.1 dropped the \"Confirm all Information Above\" line. Part 3 (New SOR) mapped from the code on 11/12/2026. On 11/13/2026 Send to NetSuite (one search box for an ES, SO or SOR number, listing only records that can take items) became the Quote List's default; the classic Push to is one click away. On 12/18/2026: SmartAdd 1.6.2 reads Kohler's list price before the page draws it, 1.6.3 reads dfcpro.com (Delta and Brizo), and Admin > SmartAdd Sites turns vendor sites off and adds sites without editing NetSuite."
   },
   "lanes": {
     "VS": {
@@ -147,8 +147,8 @@
           "col": "EX",
           "kind": "auto",
           "lane": "EX",
-          "label": "SmartAdd turns on for the vendor sites",
-          "detail": "The Product Selector sends every special-order product line's website (the PRD page's website link in NetSuite). SmartAdd works only on those vendor domains and does nothing on other sites."
+          "label": "SmartAdd turns on for the vendor sites in NetSuite and Admin",
+          "detail": "The Product Selector sends every special-order product line's website (the PRD page's website link in NetSuite), except any an admin turned off in Admin > SmartAdd Sites, plus the sites added there, each filed under a product line (a site that sells several brands can map each brand to its own line). SmartAdd works only on those vendor domains, and on dfcpro.com (Delta Faucet Company's trade site) for Delta and Brizo pages, and does nothing on other sites. A change in Admin reaches each PC the next time the Product Selector is opened there."
         },
         {
           "id": "n_cat",
@@ -1047,8 +1047,8 @@
       "text": "SmartAdd suggests the Type from the product name, the breadcrumbs and the vendor address (34 of 34 sweep cases right). When two Types fit equally the customer picks it; the panel requires it. Order-form Types (Bain Ultra tubs) go to NetSuite as Per Attached Order Form, so the rep attaches the vendor order form. Craft & Main shower bases and walls have no Type in NetSuite yet."
     },
     {
-      "title": "New vendor sites need a SmartAdd release for the built-in list.",
-      "text": "SmartAdd goes to every PC by Group Policy and updates itself from the Product Selector. A product line made special-order in NetSuite works as soon as the Product Selector is open in that browser; the list built into SmartAdd (used before that) is refreshed with each release."
+      "title": "Vendor sites with unusual pages still need a SmartAdd release.",
+      "text": "Since 12/18/2026 admins add vendor sites or turn them off in Admin > SmartAdd Sites, with no NetSuite change and no SmartAdd release; each PC gets the change the next time the Product Selector is opened there. SmartAdd reads most product pages on its own, but a site with unusual pages (dfcpro.com draws in shadow roots) needs a reading rule in a SmartAdd release. Filing a multi-brand site's pages by their brand needs SmartAdd 1.6.4, not released yet; until then the customer chooses the product line. A PC that has never opened the Product Selector uses the list built into SmartAdd."
     },
     {
       "title": "A new estimate is not linked to an opportunity or appointment.",

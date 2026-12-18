@@ -5,6 +5,7 @@ import { RefreshCw, Upload, ImageIcon, Shield, ArrowLeft, Clock, PackageX, Chevr
 import { Link } from "wouter";
 import AdminCollapsibleSection from "@/components/admin-collapsible-section";
 import AdminIssuesSection from "@/components/admin-issues-section";
+import AdminSmartAddSitesSection from "@/components/admin-smartadd-sites-section";
 import { getGetSyncTimingQueryKey, useGetSyncTiming } from "@workspace/api-client-react";
 
 type ScheduleInterval = "off" | "1h" | "2h" | "4h" | "6h" | "12h" | "24h";
@@ -753,6 +754,7 @@ export default function AdminPage() {
         <LogoSection employeeId={employee.id} />
         <HeroImageSection employeeId={employee.id} />
         <AdminIssuesSection />
+        <AdminSmartAddSitesSection />
         <SyncSection employeeName={`${employee.firstName} ${employee.lastName}`} />
         <Link
           href="/admin/analytics"

@@ -6,6 +6,7 @@
 // Order form through a Use button; that remains for picks whose vendor site has several product lines.
 import type { SpecialOrderDetails, SpecialOrderProductLine } from "@workspace/api-client-react";
 import type { SpecialOrderInput } from "@/context/quote-list-context";
+import { addedLineIds, type SmartAddSiteSettings } from "./smartadd-sites";
 
 export const FROM_PAGE = "consumers-product-selector";
 export const FROM_EXTENSION = "consumers-quote-helper";
@@ -98,27 +99,64 @@ export function websiteDomain(url: string | null | undefined): string {
 }
 
 // Product lines whose website is on the pick's vendor domain (some vendors carry several, e.g. Foremost).
-export function productLinesForPick(pick: VendorPick, lines: SpecialOrderProductLine[]): SpecialOrderProductLine[] {
-  return lines.filter(l => websiteDomain(l.websiteUrl) === pick.vendorDomain);
+// export function productLinesForPick(pick: VendorPick, lines: SpecialOrderProductLine[]): SpecialOrderProductLine[] {
+//   return lines.filter(l => websiteDomain(l.websiteUrl) === pick.vendorDomain);
+// }
+// 12/18 (Admin > SmartAdd Sites): and the lines a site added there is filed under (its own line, each brand's line).
+// A NetSuite website SmartAdd is turned off on still files its picks (one taken before it was turned off).
+export function productLinesForPick(pick: VendorPick, lines: SpecialOrderProductLine[], sites?: SmartAddSiteSettings | null): SpecialOrderProductLine[] {
+  const own = lines.filter(l => websiteDomain(l.websiteUrl) === pick.vendorDomain);
+  const added = addedLineIds(sites, pick.vendorDomain);
+  return [...own, ...lines.filter(l => added.has(l.id) && !own.includes(l))];
 }
 
 // The product line a pick belongs to: the one chosen in the extension when its site has several (and it is one of
 // them), else the only line on that site. Null when the rep has to choose.
-export function productLineForPick(pick: VendorPick, lines: SpecialOrderProductLine[]): SpecialOrderProductLine | null {
-  const candidates = productLinesForPick(pick, lines);
+// export function productLineForPick(pick: VendorPick, lines: SpecialOrderProductLine[]): SpecialOrderProductLine | null {
+//   const candidates = productLinesForPick(pick, lines);
+export function productLineForPick(pick: VendorPick, lines: SpecialOrderProductLine[], sites?: SmartAddSiteSettings | null): SpecialOrderProductLine | null {
+  const candidates = productLinesForPick(pick, lines, sites);
   const chosen = pick.productLineId ? candidates.find(l => l.id === pick.productLineId) : undefined;
   return chosen ?? (candidates.length === 1 ? candidates[0] : null);
 }
 
 // What the extension needs to know where to run (each product line's vendor website), and since 1.3.0 the product
 // line's special-order Types, which its panel offers.
-export function vendorSites(lines: SpecialOrderProductLine[]) {
-  return lines
-    .filter(l => !!l.websiteUrl)
-    .map(l => ({
-      websiteUrl: l.websiteUrl, productLineId: l.id, productLineName: l.name, netsuiteItemId: l.netsuiteItemId,
-      types: (l.types ?? []).map(t => ({ id: t.id, name: t.name, requiresAttachment: t.requiresAttachment })),
-    }));
+// export function vendorSites(lines: SpecialOrderProductLine[]) {
+//   return lines
+//     .filter(l => !!l.websiteUrl)
+//     .map(l => ({
+//       websiteUrl: l.websiteUrl, productLineId: l.id, productLineName: l.name, netsuiteItemId: l.netsuiteItemId,
+//       types: (l.types ?? []).map(t => ({ id: t.id, name: t.name, requiresAttachment: t.requiresAttachment })),
+//     }));
+// }
+// 12/18 (Admin > SmartAdd Sites): without the NetSuite websites an admin turned off, and with the sites added there, as
+// one entry per product line on the site's address. A brand-mapped line also carries its brand: SmartAdd 1.6.4 and
+// later offer it only on that brand's pages; older versions ignore the brand and let the customer choose the line, as
+// on any site with several lines (Foremost). No settings: exactly the NetSuite list, as before.
+export function vendorSites(lines: SpecialOrderProductLine[], sites?: SmartAddSiteSettings | null) {
+  const entry = (l: SpecialOrderProductLine, websiteUrl: string, brand?: string) => ({
+    websiteUrl, productLineId: l.id, productLineName: l.name, netsuiteItemId: l.netsuiteItemId,
+    types: (l.types ?? []).map(t => ({ id: t.id, name: t.name, requiresAttachment: t.requiresAttachment })),
+    ...(brand ? { brand } : {}),
+  });
+  const off = new Set(sites?.disabledDomains ?? []);
+  const own = lines
+    .filter(l => !!l.websiteUrl && !off.has(websiteDomain(l.websiteUrl)))
+    .map(l => entry(l, l.websiteUrl!));
+  const byId = new Map(lines.map(l => [l.id, l]));
+  const added = (sites?.extraSites ?? []).filter(s => s.enabled).flatMap(s => {
+    const url = `https://${s.domain}/`;
+    const main = s.productLineId ? byId.get(s.productLineId) : undefined;
+    return [
+      ...(main ? [entry(main, url)] : []),
+      ...s.brands.flatMap(b => {
+        const l = byId.get(b.productLineId);
+        return l ? [entry(l, url, b.brand)] : [];
+      }),
+    ];
+  });
+  return [...own, ...added];
 }
 
 export interface SpecialOrderPrefill {
@@ -133,12 +171,15 @@ export interface SpecialOrderPrefill {
   sourceUrl: string;
 }
 
-export function prefillFromPick(pick: VendorPick, lines: SpecialOrderProductLine[]): SpecialOrderPrefill {
-  const candidates = productLinesForPick(pick, lines);
+// export function prefillFromPick(pick: VendorPick, lines: SpecialOrderProductLine[]): SpecialOrderPrefill {
+//   const candidates = productLinesForPick(pick, lines);
+export function prefillFromPick(pick: VendorPick, lines: SpecialOrderProductLine[], sites?: SmartAddSiteSettings | null): SpecialOrderPrefill {
+  const candidates = productLinesForPick(pick, lines, sites); // 12/18: and the sites added in Admin > SmartAdd Sites
   return {
     vendorPick: sourceFromPick(pick),
     // netsuiteItemId: candidates.length === 1 ? candidates[0].netsuiteItemId : undefined,
-    netsuiteItemId: productLineForPick(pick, lines)?.netsuiteItemId,
+    // netsuiteItemId: productLineForPick(pick, lines)?.netsuiteItemId,
+    netsuiteItemId: productLineForPick(pick, lines, sites)?.netsuiteItemId,
     candidateNames: candidates.map(c => c.name),
     model: pick.model,
     // description: pick.name,
