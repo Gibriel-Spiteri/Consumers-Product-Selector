@@ -107,6 +107,13 @@ Checked on 11/4/2026 in Chrome, one product page per product line:
 | Franke | Article Number (`115.0731.726`) | no | page text |
 | Fleurco | yes (`NHS160-25-40R-79`, `VP4836-12-40-79`), once every configurator choice is made, Mix & Match Kit included; an open panel follows each choice (1.5.2) | yes | site rule (the total under the options) |
 | Avance | no: door-style pages only | no | customer types it |
+| dfcpro.com, Delta Faucet Company's trade site (1.6.3, 12/18) | yes (`16943-CZ-DST`); a finish click loads that finish's page and the open panel reopens on it | yes, the "List Price" shown to guests (no sign-in) | site rule: the page draws in Salesforce's emulated shadow DOM, read by component (headings, variation, gallery, breadcrumbs) |
+
+dfcpro.com is no product line's website in NetSuite. `SITE_ALIASES` in `background.js` makes it count as the brand's
+own site, by the breadcrumb after Home: Delta pages as deltafaucet.com, Brizo pages as brizo.com. It runs while that
+site is one of the Product Selector's vendor sites, and its picks carry that site's domain, so the Product Selector
+files them under the Delta or Brizo line with no change of its own. Peerless and Newport Brass pages have no line:
+their picks land under "Picked on vendor websites" for the rep to place.
 
 **Color / finish** (1.5.3): from the product data where it has one (Delta, Kohler, Flusso, Neptune, Top Knobs), else a site rule in `vendor.js`: TOTO and Craft & Main "Color: Cotton" over the swatches, Brizo "Selected Finish: ...", Richelieu the "Finish:" option, Franke the "Product finish" spec row, Elkay the finish or "Material" spec row (Stainless Steel), John Boos the wood at the start of the name, Strategic Brands the end of the name, Fleurco the chosen hardware finish. Icera shows none. Picking another color on the page refreshes the open panel (TOTO: Ebony gives CST776EF#51 at its own price).
 
