@@ -410,3 +410,13 @@ test("vendor domains: subdomains count as the main domain", () => {
   assert.equal(X.registrableDomain("craftandmain.com"), "craftandmain.com");
   assert.equal(X.registrableDomain("shop.vendor.co.uk"), "vendor.co.uk");
 });
+
+// 1.6.4 (Admin > SmartAdd Sites, 12/18): the brand a product page names, for a multi-brand site added with a brand map.
+test("the page's brand comes from its schema.org Product", () => {
+  assert.equal(X.jsonLdBrand([JSON.stringify({ "@type": "Product", name: "Litze faucet", brand: { "@type": "Brand", name: "Brizo®" } })]), "Brizo®");
+  assert.equal(X.jsonLdBrand([JSON.stringify({ "@context": "https://schema.org", "@graph": [{ "@type": "WebPage" }, { "@type": ["Product"], brand: "Peerless" }] })]), "Peerless");
+  assert.equal(X.jsonLdBrand([JSON.stringify({ "@type": "ProductGroup", brand: [{ name: "Delta" }], hasVariant: [] })]), "Delta");
+  assert.equal(X.jsonLdBrand(["{not json", JSON.stringify([{ "@type": "Organization", brand: "Nope" }, { "@type": "Product", brand: { name: "Kohler" } }])]), "Kohler");
+  assert.equal(X.jsonLdBrand([JSON.stringify({ "@type": "Product", name: "No brand" })]), "");
+  assert.equal(X.jsonLdBrand(undefined), "");
+});
