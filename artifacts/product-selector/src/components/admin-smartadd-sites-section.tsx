@@ -47,6 +47,14 @@ function SiteLink({ domain }: { domain: string }) {
   );
 }
 
+function StatusNote({ status }: { status: { type: "success" | "error"; text: string } }) {
+  return (
+    <p role="status" className={`text-sm rounded-lg px-3 py-2 ${status.type === "success" ? "bg-emerald-50 text-emerald-800" : "bg-red-50 text-red-700"}`}>
+      {status.text}
+    </p>
+  );
+}
+
 function OnOff({ checked, disabled, title, label, onChange }: { checked: boolean; disabled?: boolean; title?: string; label: string; onChange: (on: boolean) => void }) {
   return (
     <span className="inline-flex items-center gap-2" title={title}>
@@ -129,7 +137,9 @@ export default function AdminSmartAddSitesSection() {
     };
     const b = base();
     const extraSites = draft.original ? b.extraSites.map(s => (s.domain === draft.original ? site : s)) : [...b.extraSites, site];
-    if (await save({ ...b, extraSites }, draft.original ? `${site.domain || "The site"} saved.` : `${site.domain || "The site"} added.`)) setDraft(null);
+    // The site as it will be saved ("https://www.dfcpro.com/" is dfcpro.com); the server has the final word.
+    const shown = websiteDomain(/^[a-z][a-z0-9+.-]*:\/\//i.test(site.domain) ? site.domain : `https://${site.domain}`) || site.domain || "The site";
+    if (await save({ ...b, extraSites }, draft.original ? `${shown} saved.` : `${shown} added.`)) setDraft(null);
   };
 
   const lineName = (id: string) => byId.get(id)?.name.trim();
@@ -167,11 +177,8 @@ export default function AdminSmartAddSitesSection() {
 
       {!loading && !loadError && settings && (
         <div className="space-y-6">
-          {status && (
-            <p role="status" className={`text-sm rounded-lg px-3 py-2 ${status.type === "success" ? "bg-emerald-50 text-emerald-800" : "bg-red-50 text-red-700"}`}>
-              {status.text}
-            </p>
-          )}
+          {/* While the add/edit form is open its own message is shown by its buttons instead. */}
+          {status && !draft && <StatusNote status={status} />}
 
           <section aria-labelledby="smartadd-netsuite-sites">
             <h4 id="smartadd-netsuite-sites" className="text-sm font-semibold text-gray-900">From NetSuite</h4>
@@ -206,7 +213,7 @@ export default function AdminSmartAddSitesSection() {
                       <tr key={b.domain} className="border-t border-gray-100 h-11">
                         <td className="px-3 py-2">
                           <SiteLink domain={b.domain} />
-                          <span className="ml-2 rounded-full border border-gray-200 bg-gray-50 px-2 py-0.5 text-[11px] font-medium text-gray-500">Built into SmartAdd {b.since}</span>
+                          <span className="mt-1 block w-fit whitespace-nowrap rounded-full border border-gray-200 bg-gray-50 px-2 py-0.5 text-[11px] font-medium text-gray-500">Built into SmartAdd {b.since}</span>
                         </td>
                         <td className="px-3 py-2 text-gray-600">
                           {brandLines.join("; ")}
@@ -342,6 +349,7 @@ export default function AdminSmartAddSitesSection() {
                     onChange={e => setDraft({ ...draft, note: e.target.value })} />
                 </label>
 
+                {status && <StatusNote status={status} />}
                 <div className="flex items-center gap-2">
                   <button type="submit" disabled={saving}
                     className="flex items-center gap-2 bg-gray-900 hover:bg-gray-700 text-white text-sm font-medium px-5 py-2.5 rounded-lg transition-colors disabled:opacity-60">
