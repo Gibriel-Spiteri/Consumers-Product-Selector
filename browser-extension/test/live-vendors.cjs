@@ -171,6 +171,22 @@ const VENDORS = [
   // the list price, and MISCELLANEOUS for the Type ("Parts > Repair Parts").
   { key: "delta-part", url: "https://www.deltafaucet.com/parts/product/RP52144.html",
     expect: { model: "RP52144", color: "Chrome", type: "MISCELLANEOUS", price: v => Number(v) === 25.95 } }, // online $20.76 on 11/7
+  // 1.6.3 (12/18, Gordon via Gib): dfcpro.com, Delta Faucet Company's trade site. The product draws in shadow roots; the
+  // brand in the breadcrumb picks the line (Delta -> deltafaucet.com, Brizo -> brizo.com), checked at the hand-off.
+  // The swatches are clicked on the page, as a customer would (12/18: $299.90 Chrome, $399.00 Champagne Bronze).
+  { key: "dfcpro", url: "https://www.dfcpro.com/product/16943dst/01tPI000002ZkN3YAK", add: true, settle: 9000, domain: "deltafaucet.com",
+    expect: { model: "16943-DST", color: "Chrome", collDesc: v => /almari/i.test(v), type: "KITCHEN FAUCET", ...anyPrice },
+    change: page => dfcSwatch(page, "01tPI000002ZkN2YAK"), changeLoadsPage: true,
+    afterChange: { model: "16943-CZ-DST", color: "Champagne Bronze", ...anyPrice } },
+  // Gordon's own page, loaded straight from its address.
+  { key: "dfcpro-gordon", url: "https://www.dfcpro.com/product/16943czdst/01tPI000002ZkN2YAK", settle: 9000,
+    expect: { model: "16943-CZ-DST", color: "Champagne Bronze", collDesc: v => /almari/i.test(v), type: "KITCHEN FAUCET", ...anyPrice } },
+  { key: "dfcpro-bath", url: "https://www.dfcpro.com/product/559lfpp/01tF00000043oY5IAI", add: true, settle: 9000, domain: "deltafaucet.com",
+    expect: { model: "559LF-PP", color: "Chrome", type: "BATH FAUCET", ...anyPrice },
+    change: page => dfcSwatch(page, "01tF00000043oY9IAI"), changeLoadsPage: true,
+    afterChange: { model: v => /^559LF-/.test(v) && v !== "559LF-PP", color: v => !!v && v !== "Chrome", ...anyPrice } },
+  { key: "dfcpro-brizo", url: "https://www.dfcpro.com/product/65035lfpc/01tF0000004hpRfIAI", add: true, settle: 9000, domain: "brizo.com",
+    expect: { model: "65035LF-PC", color: "Chrome", collDesc: v => /litze/i.test(v), type: "BATH - LAVATORY FAUCET", ...anyPrice } },
   // Top Knobs: nothing until a size and finish are picked, then the item, its price and finish.
   { key: "topknobs2", url: "https://www.topknobs.com/collections/riverside-pull.html",
     prepare: async page => page.evaluate(() => {
@@ -346,6 +362,20 @@ const record = (vendor, ok, what) => {
   results.push({ vendor, ok, what });
   console.log(`${ok ? "PASS" : "FAIL"}  ${vendor.padEnd(12)} ${what}`);
 };
+
+// 1.6.3: a dfcpro.com finish swatch (a .circle with the variant's id) sits in a shadow root.
+function dfcSwatch(page, id) {
+  return page.evaluate(want => {
+    const walk = root => {
+      for (const e of root.querySelectorAll("*")) {
+        if (e.matches(`.circle[data-id="${want}"]`) && e.getClientRects().length) { e.click(); return true; }
+        if (e.shadowRoot && walk(e.shadowRoot)) return true;
+      }
+      return false;
+    };
+    if (!walk(document)) throw new Error(`no swatch ${want}`);
+  }, id);
+}
 
 function compare(actual, expect) {
   const bad = [];
@@ -546,11 +576,20 @@ async function readPanel(page) {
           await v.change(page);
           // await page.waitForTimeout(3000);
           // 1.4.2 (Gib 11/5): the panel stays open, greyed out with a spinner, while it re-reads the page.
+          if (v.changeLoadsPage) {
+            // 1.6.3: a finish that is its own page (dfcpro.com loads the variant's page): the open panel reopens on it
+            // (1.5.3, sessionStorage) with the new values; no spinner, the old page is gone.
+            await page.waitForLoadState("domcontentloaded").catch(() => {});
+            await page.waitForTimeout(v.settle || 4000);
+            const reopened = await panel.waitFor({ state: "visible", timeout: 15000 }).then(() => true, () => false);
+            record(v.key, reopened, `the finish loads its own page: panel ${reopened ? "reopened on it" : "NOT reopened"}`);
+          } else {
           const busy = panel.locator(".busy");
           const spun = await busy.waitFor({ state: "visible", timeout: 3000 }).then(() => true, () => false);
           if (spun) await page.screenshot({ path: path.join(SHOTS, `${v.key}-updating.png`) });
           const settled = await busy.waitFor({ state: "hidden", timeout: 10000 }).then(() => true, () => false);
           record(v.key, spun && settled && await panel.isVisible(), `while it updates: panel open, ${spun ? "spinner shown" : "NO spinner"}, ${settled ? "then cleared" : "still spinning after 10 s"}`);
+          }
           await page.waitForTimeout(300);
           got = await readPanel(page);
           bad = compare(got, v.afterChange);
@@ -583,7 +622,8 @@ async function readPanel(page) {
           await panel.locator(".msg.ok").waitFor({ timeout: 10000 });
           // added.push({ key: v.key, model: got.model, type: got.type, collDesc: got.collDesc });
           if (got.parts.length) for (const x of got.parts) added.push({ key: `${v.key} part`, model: x.model, type: x.type, collDesc: x.collDesc });
-          else added.push({ key: v.key, model: got.model, type: got.type, collDesc: got.collDesc });
+          // else added.push({ key: v.key, model: got.model, type: got.type, collDesc: got.collDesc });
+          else added.push({ key: v.key, model: got.model, type: got.type, collDesc: got.collDesc, domain: v.domain }); // 1.6.3
         }
       } catch (e) {
         record(v.key, false, `error: ${String(e.message || e).split("\n")[0]}`);
@@ -604,8 +644,11 @@ async function readPanel(page) {
       const picks = (msgs.filter(m => m.type === "vendor-picks").pop() || { picks: [] }).picks;
       for (const a of added) {
         const p = picks.find(x => x.model === a.model);
-        const ok = !!p && (!a.type || p.typeName === a.type) && p.description === a.collDesc && !!p.description;
-        record("hand-off", ok, `${a.key}: ${p ? `${p.model}, Type ${p.typeName || "-"}, Coll/Desc ${p.description.slice(0, 50)}` : "not delivered"}`);
+        // const ok = !!p && (!a.type || p.typeName === a.type) && p.description === a.collDesc && !!p.description;
+        // record("hand-off", ok, `${a.key}: ${p ? `${p.model}, Type ${p.typeName || "-"}, Coll/Desc ${p.description.slice(0, 50)}` : "not delivered"}`);
+        // 1.6.3: and the vendor site it is filed under (dfcpro.com picks: the brand's own site).
+        const ok = !!p && (!a.type || p.typeName === a.type) && p.description === a.collDesc && !!p.description && (!a.domain || p.vendorDomain === a.domain);
+        record("hand-off", ok, `${a.key}: ${p ? `${p.model}, Type ${p.typeName || "-"}, Coll/Desc ${p.description.slice(0, 50)}, site ${p.vendorDomain}` : "not delivered"}`);
       }
     }
   } finally {

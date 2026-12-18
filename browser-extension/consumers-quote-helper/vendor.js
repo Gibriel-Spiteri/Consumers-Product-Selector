@@ -237,9 +237,15 @@
   let category = ""; // the vendor's breadcrumbs, for the Type guess
   let siteLines = []; // this vendor's product lines and their special-order Types, from the Product Selector
 
+  // 1.6.3: the brand a multi-brand site (dfcpro.com) shows for this page, which picks its product lines.
+  function siteBrand() {
+    try { return siteRule && siteRule.brand ? X.text(siteRule.brand()) : ""; } catch { return ""; }
+  }
+
   async function loadSiteLines() {
     try {
-      const res = await chrome.runtime.sendMessage({ type: "site-info" });
+      // const res = await chrome.runtime.sendMessage({ type: "site-info" });
+      const res = await chrome.runtime.sendMessage({ type: "site-info", brand: siteBrand() });
       siteLines = (res && Array.isArray(res.lines)) ? res.lines : [];
     } catch {
       siteLines = [];
@@ -1049,6 +1055,74 @@
     return parts.length > 1 ? parts.map(p => ({ ...p, price: p.price || null, pageTotal: total })) : null;
   }
 
+  // 1.6.3 (12/18, Gordon via Gib): dfcpro.com, Delta Faucet Company's trade site (Salesforce B2B), draws its product
+  // inside open shadow roots: no JSON-LD, no h1 in the page. One walk of the page and every open shadow root, kept a
+  // quarter second (the page watcher reads several fields every 0.3 s), and only what is shown on screen.
+  let dfcSeen = { at: 0, list: [] };
+  function dfcElements() {
+    if (Date.now() - dfcSeen.at < 250) return dfcSeen.list;
+    const list = [];
+    const walk = root => {
+      for (const e of root.querySelectorAll("*")) {
+        list.push(e);
+        if (e.shadowRoot) walk(e.shadowRoot);
+      }
+    };
+    walk(document);
+    dfcSeen = { at: Date.now(), list };
+    return list;
+  }
+  // Whether an element sits (at any depth) inside the named component. The site's components use Salesforce's
+  // emulated shadow DOM: the page's own scripts see shadow roots, but this extension's isolated world sees the same
+  // elements as ordinary children. Both are checked: the element's ancestors, then each shadow host's.
+  // Was (shadow hosts only):
+  // for (let n = e; n;) {
+  //   const host = n.getRootNode() && n.getRootNode().host;
+  //   if (!host) return false;
+  //   if (host.localName === tag) return true;
+  //   n = host;
+  // }
+  // return false;
+  function dfcWithin(e, tag) {
+    for (let n = e; n;) {
+      if (n.closest && n.closest(tag)) return true;
+      const root = n.getRootNode && n.getRootNode();
+      n = root && root.host ? root.host : null;
+    }
+    return false;
+  }
+  const dfcText = e => (e ? e.textContent.replace(/\s+/g, " ").trim() : "");
+  const dfcFirst = (tag, sel, test) => dfcElements().find(e => e.matches(sel) && dfcWithin(e, tag) && e.getClientRects().length
+    && (!test || test(e))) || null;
+  // The product's headings: "ALMARI(TM)" (h3), the name, and "Model #: 16943-CZ-DST".
+  const DFC_HEAD = "c-lb2b_product-detail-headings";
+  // The finish swatches ("Available Finishes: Champagne Bronze") and "List Price" with its price.
+  const DFC_VAR = "c-lb2b_lwr_product-detail-variation";
+  function dfcFinish() {
+    const label = dfcFirst(DFC_VAR, ".model-title", e => /available finish/i.test(e.textContent));
+    const value = label && label.parentElement ? label.parentElement.querySelector(".model-value") : null;
+    return dfcText(value);
+  }
+  function dfcCrumbs() {
+    const out = [];
+    for (const a of dfcElements()) {
+      if (!a.matches(".slds-breadcrumb__item a, a.slds-breadcrumb__item") || !dfcWithin(a, "c-lb2b_lwr_nav-breadcrumbs") || !a.getClientRects().length) continue;
+      const t = dfcText(a);
+      if (t && out[out.length - 1] !== t) out.push(t);
+    }
+    return out;
+  }
+  // "Home / Delta / Kitchen / Pull-Down/Pull-Out": the brand comes after Home.
+  const dfcBrand = () => {
+    const c = dfcCrumbs();
+    return /^home$/i.test(c[0] || "") ? c[1] || "" : "";
+  };
+  // "ALMARI(TM)" -> "Almari": the site prints collections in capitals; NetSuite and the reps write them as words.
+  const dfcCollection = () => {
+    const t = dfcText(dfcFirst(DFC_HEAD, "h3")).replace(/[®™]/g, "").trim();
+    return t && t === t.toUpperCase() ? t.toLowerCase().replace(/(^|[\s-])([a-z])/g, (m, a, b) => a + b.toUpperCase()) : t;
+  };
+
   // Vendor sites that need their own rule, by main domain.
   const SITE_RULES = {
     // Fleurco's shower door configurator (2026-11-04) prints the model number and total only once every choice is
@@ -1488,6 +1562,39 @@
       // 1.5.14 (case 143570): no Google Shopping link: the brand whose collections page lists this collection.
       lineHintAsync: () => sbiBrandOf(SITE_RULES["strategicbrandsincorporated.com"].collection()),
       name: () => textOf("h1").replace(/""/g, '"'),
+    },
+    // 1.6.3 (12/18, Gordon via Gib: "add the delta website to our SmartAdd plugin"): dfcpro.com, the trade site for
+    // Delta and Brizo (and Peerless, Newport Brass). Public product pages show "Model #:", the finish and "List Price".
+    // A finish swatch changes the page in place (16943-DST -> 16943-CZ-DST, $299.90 -> $399.00) and the address.
+    // Which product line a page belongs to is its brand (background.js SITE_ALIASES: Delta, Brizo).
+    "dfcpro.com": {
+      productOnlyWithModel: true, // brand and category pages have no model: no product there
+      model: () => dfcText(dfcFirst(DFC_HEAD, ".model-section .model-value"))
+        || (document.title.match(/^\s*Product:\s*(\S+)\s*$/i) || [])[1] || "",
+      color: () => dfcFinish(),
+      // The price under "List Price" only (a signed-in dealer may see others). It is drawn in the number's own shadow root.
+      price: () => {
+        const label = dfcFirst(DFC_VAR, "p.model-title", e => /^\s*list price\s*$/i.test(e.textContent));
+        const box = label ? label.nextElementSibling : null;
+        if (!box || !box.matches(".product-price")) return "";
+        const num = box.querySelector("lightning-formatted-number");
+        return amountOf(num ? (num.shadowRoot ? num.shadowRoot.textContent : "") || num.textContent : box.textContent);
+      },
+      // "Single Handle Pull-Out Kitchen Faucet In Champagne Bronze", without the finish at the end.
+      name: () => {
+        const rich = dfcElements().find(e => e.matches("span[part=formatted-rich-text]") && dfcWithin(e, DFC_HEAD) && e.getClientRects().length);
+        const finish = dfcFinish();
+        const n = dfcText(rich);
+        return finish ? n.replace(new RegExp(`\\s+in\\s+${finish.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*$`, "i"), "") : n;
+      },
+      collection: () => dfcCollection(),
+      image: () => {
+        const img = dfcFirst("c-lb2b_lwr_product-detail-image-gallery", "img", e => /^https:/.test(e.src) && e.width >= 200);
+        return img ? img.src : "";
+      },
+      // The breadcrumbs after the brand ("Kitchen / Pull-Down/Pull-Out") help the Type guess.
+      category: () => dfcCrumbs().slice(2).join(" / "),
+      brand: () => dfcBrand(),
     },
   };
   const siteRule = SITE_RULES[X.registrableDomain(location.hostname)] || null;
@@ -2106,6 +2213,7 @@
           price: box.querySelector(".pprice").value, currency: "USD", imageUrl: p.imageUrl || "", quantity: f.qty.value,
           productLineId: kitLine ? kitLine.id : "", typeId: sel.value, typeName: sel.value && o ? o.dataset.name || o.textContent : "",
           collection: "", description: desc, category,
+          siteBrand: siteBrand(), // 1.6.3
         };
       });
       f.add.disabled = true;
@@ -2150,6 +2258,7 @@
       collection: "",
       description: f.description.value,
       category,
+      siteBrand: siteBrand(), // 1.6.3: on dfcpro.com the brand's own site files the pick (background.js SITE_ALIASES)
     };
     f.add.disabled = true;
     let res = null;
