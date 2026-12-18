@@ -101,7 +101,7 @@ async function addFromPanel(page, url, settle, add = true) {
     const sw = ctx.serviceWorkers()[0] || await ctx.waitForEvent("serviceworker", { timeout: 15000 });
     const version = await sw.evaluate(() => chrome.runtime.getManifest().version);
     const brandMaps = newer(version, "1.6.4");
-    console.log(`Consumers SmartAdd ${version} (${brandMaps ? "reads the brand map" : "built-in dfcpro.com rule"})\n`);
+    console.log(`Consumers SmartAdd ${version} (${brandMaps ? "reads the brand map" : newer(version, "1.6.3") ? "built-in dfcpro.com rule" : "no dfcpro.com reader"})\n`);
 
     const app = await ctx.newPage();
     await app.goto(APP, { waitUntil: "domcontentloaded", timeout: 60000 });
