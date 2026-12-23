@@ -35,19 +35,46 @@ const { registrableDomain, text, number } = globalThis.ConsumersExtract;
 // site is one of the Product Selector's vendor sites, and its picks carry that site's domain, so the Product Selector
 // files them under that product line with no change of its own. Peerless and Newport Brass pages have no line.
 const SITE_ALIASES = { "dfcpro.com": { delta: "deltafaucet.com", brizo: "brizo.com" } };
+// 1.6.4 (Admin > SmartAdd Sites, 12/18, Gib: "control which sites the extension works on without modifying the PRD"):
+// the Product Selector can send a site with a brand map itself (each line on it carries its brand), and the list of
+// sites an admin turned off (offDomains). SITE_ALIASES is then only the built-in default: an alias site the Product
+// Selector sends lines for follows its brand map, and one it turned off stays off.
+// How brands compare: case, spacing and (R)/(TM) marks do not matter, as in the Product Selector.
+const brandKey = v => text(v).replace(/[®™]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
 // The alias sites in use for these vendor domains.
-const aliasDomains = domains => Object.keys(SITE_ALIASES).filter(a => Object.values(SITE_ALIASES[a]).some(d => domains.includes(d)));
+// const aliasDomains = domains => Object.keys(SITE_ALIASES).filter(a => Object.values(SITE_ALIASES[a]).some(d => domains.includes(d)));
+const aliasDomains = (domains, off = []) => Object.keys(SITE_ALIASES).filter(a => !off.includes(a) && !domains.includes(a)
+  && Object.values(SITE_ALIASES[a]).some(d => domains.includes(d)));
 // Whether a page's host is a vendor site: one of the domains, or an alias site of one.
-const isVendorHost = (host, domains) => {
+// const isVendorHost = (host, domains) => {
+//   const d = registrableDomain(host);
+//   return domains.includes(d) || aliasDomains(domains).includes(d);
+// };
+const isVendorHost = (host, domains, off = []) => {
   const d = registrableDomain(host);
-  return domains.includes(d) || aliasDomains(domains).includes(d);
+  return domains.includes(d) || aliasDomains(domains, off).includes(d);
 };
 // The vendor site a page counts as: its own domain, or on an alias site its brand's site ("" for another brand).
-const siteDomainOf = (host, brand) => {
+// const siteDomainOf = (host, brand) => {
+//   const d = registrableDomain(host);
+//   const alias = SITE_ALIASES[d];
+//   return alias ? alias[String(brand || "").trim().toLowerCase()] || "" : d;
+// };
+// 1.6.4: a site the Product Selector sends counts as itself (its brand map picks the line, and the pick says that site).
+const siteDomainOf = (host, brand, domains = [], off = []) => {
   const d = registrableDomain(host);
-  const alias = SITE_ALIASES[d];
-  return alias ? alias[String(brand || "").trim().toLowerCase()] || "" : d;
+  const alias = aliasDomains(domains, off).includes(d) ? SITE_ALIASES[d] : null;
+  return alias ? alias[brandKey(brand)] || "" : d;
 };
+// 1.6.4: the product lines a page offers. On a site whose lines carry brands, the lines of the page's brand, or when it
+// has none of them the site's lines without a brand (none at all: the rep chooses in the Product Selector).
+function linesFor(siteLines, host, brand, domains, off) {
+  const lines = siteLines[siteDomainOf(host, brand, domains, off)] || [];
+  if (!lines.some(l => l.brand)) return lines;
+  const b = brandKey(brand);
+  const mine = b ? lines.filter(l => l.brand === b) : [];
+  return mine.length ? mine : lines.filter(l => !l.brand);
+}
 
 // Only signed-in CPS activity on known vendor domains is reported. No general
 // browsing history, URL queries, form contents or credentials are sent.
@@ -74,7 +101,8 @@ async function trackVendorAction(eventType, sender, details = {}) {
 
 async function state() {
   // return chrome.storage.local.get({ vendorDomains: SEED_DOMAINS, picks: [], siteLines: {} });
-  const s = await chrome.storage.local.get({ vendorDomains: SEED_DOMAINS, picks: [], siteLines: {} });
+  // const s = await chrome.storage.local.get({ vendorDomains: SEED_DOMAINS, picks: [], siteLines: {} });
+  const s = await chrome.storage.local.get({ vendorDomains: SEED_DOMAINS, picks: [], siteLines: {}, offDomains: [] }); // 1.6.4
   // 1.5.0: until a Product Selector tab sends the current product lines, the bundled PROD list gives the panel its Types.
   if (!s.siteLines || !Object.keys(s.siteLines).length) s.siteLines = seedLines();
   return s;
@@ -114,7 +142,10 @@ function siteLinesFrom(sites) {
     const types = (Array.isArray(s.types) ? s.types : []).slice(0, 200)
       .map(t => ({ id: nsId(t && t.id), name: text(t && t.name), requiresAttachment: !!(t && t.requiresAttachment) }))
       .filter(t => t.id && t.name);
-    (out[domain] = out[domain] || []).push({ id, name: text(s.productLineName), types });
+    // (out[domain] = out[domain] || []).push({ id, name: text(s.productLineName), types });
+    // 1.6.4: a line of a multi-brand site added in the Product Selector carries its brand.
+    const brand = brandKey(s.brand);
+    (out[domain] = out[domain] || []).push({ id, name: text(s.productLineName), types, ...(brand ? { brand } : {}) });
   }
   return out;
 }
@@ -123,13 +154,16 @@ function siteLinesFrom(sites) {
 let seeded = null;
 const seedLines = () => (seeded = seeded || siteLinesFrom(Array.isArray(globalThis.ConsumersSeedSites) ? globalThis.ConsumersSeedSites : []));
 
-async function registerVendorScripts(domains) {
+// async function registerVendorScripts(domains) {
+async function registerVendorScripts(domains, off = []) {
   // const matches = domains.flatMap(d => [`https://${d}/*`, `https://*.${d}/*`]);
   // 1.5.3 (sweep 11/5): plain http too, on the vendor domains only: Sofia's own "Shop" link opens
   // http://shop.sofiamedicinecabinets.com, which has no https redirect.
   // const matches = domains.flatMap(d => [`https://${d}/*`, `https://*.${d}/*`, `http://${d}/*`, `http://*.${d}/*`]);
   // 1.6.3: and the alias sites of those domains (dfcpro.com while deltafaucet.com or brizo.com is one).
-  const matches = [...domains, ...aliasDomains(domains)].flatMap(d => [`https://${d}/*`, `https://*.${d}/*`, `http://${d}/*`, `http://*.${d}/*`]);
+  // const matches = [...domains, ...aliasDomains(domains)].flatMap(d => [`https://${d}/*`, `https://*.${d}/*`, `http://${d}/*`, `http://*.${d}/*`]);
+  // 1.6.4: not the alias sites the Product Selector turned off or sends itself.
+  const matches = [...new Set([...domains, ...aliasDomains(domains, off)])].flatMap(d => [`https://${d}/*`, `https://*.${d}/*`, `http://${d}/*`, `http://*.${d}/*`]);
   const existing = await chrome.scripting.getRegisteredContentScripts({ ids: [VENDOR_SCRIPT_ID] });
   if (matches.length === 0) {
     if (existing.length) await chrome.scripting.unregisterContentScripts({ ids: [VENDOR_SCRIPT_ID] });
@@ -146,8 +180,10 @@ async function setBadge(count) {
 }
 
 async function init() {
-  const { vendorDomains, picks } = await state();
-  await registerVendorScripts(vendorDomains);
+  // const { vendorDomains, picks } = await state();
+  // await registerVendorScripts(vendorDomains);
+  const { vendorDomains, picks, offDomains } = await state();
+  await registerVendorScripts(vendorDomains, offDomains); // 1.6.4
   await setBadge(picks.length);
 }
 chrome.runtime.onInstalled.addListener(() => { init(); });
@@ -172,7 +208,8 @@ async function broadcastPicks(picks) {
 
 // An item a customer added on a vendor page. Only plain, length-limited values are kept; the page address comes
 // from the browser, not from the page.
-function cleanPick(raw, sender) {
+// function cleanPick(raw, sender) {
+function cleanPick(raw, sender, domains = [], off = []) { // 1.6.4: the vendor domains, for siteDomainOf
   const pageUrl = sender.url || (sender.tab && sender.tab.url) || "";
   let image = "";
   try {
@@ -186,7 +223,8 @@ function cleanPick(raw, sender) {
     pageUrl: pageUrl.slice(0, 2000),
     // vendorDomain: registrableDomain(new URL(pageUrl).hostname),
     // 1.6.3: on an alias site (dfcpro.com) the brand's own site, so the Product Selector finds its product line.
-    vendorDomain: siteDomainOf(new URL(pageUrl).hostname, raw.siteBrand) || registrableDomain(new URL(pageUrl).hostname),
+    // vendorDomain: siteDomainOf(new URL(pageUrl).hostname, raw.siteBrand) || registrableDomain(new URL(pageUrl).hostname),
+    vendorDomain: siteDomainOf(new URL(pageUrl).hostname, raw.siteBrand, domains, off) || registrableDomain(new URL(pageUrl).hostname),
     name: text(raw.name),
     model: text(raw.model),
     color: text(raw.color),
@@ -229,7 +267,8 @@ async function siteSizeShot(dataUrl) {
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   (async () => {
-    const { vendorDomains, picks, siteLines } = await state();
+    // const { vendorDomains, picks, siteLines } = await state();
+    const { vendorDomains, picks, siteLines, offDomains } = await state(); // 1.6.4
     switch (message && message.type) {
       case "open-vendor": {
         if (!fromApp(sender) || !trackingId(message.visitId) || !Number.isInteger(sender.tab?.id)) return sendResponse({ ok: false });
@@ -263,8 +302,14 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         }).filter(Boolean))].sort();
         if (domains.length === 0) return sendResponse({ ok: false }); // never wipe the list on an empty answer
         // await chrome.storage.local.set({ vendorDomains: domains });
-        await chrome.storage.local.set({ vendorDomains: domains, siteLines: siteLinesFrom(message.sites.slice(0, 1000)) });
-        await registerVendorScripts(domains);
+        // await chrome.storage.local.set({ vendorDomains: domains, siteLines: siteLinesFrom(message.sites.slice(0, 1000)) });
+        // await registerVendorScripts(domains);
+        // 1.6.4: and the sites turned off in Admin > SmartAdd Sites (only a built-in alias site needs it; an older
+        // Product Selector sends none).
+        const off = [...new Set((Array.isArray(message.offDomains) ? message.offDomains : []).slice(0, 500)
+          .map(d => registrableDomain(String(d || ""))).filter(d => /^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/.test(d)))];
+        await chrome.storage.local.set({ vendorDomains: domains, siteLines: siteLinesFrom(message.sites.slice(0, 1000)), offDomains: off });
+        await registerVendorScripts(domains, off);
         return sendResponse({ ok: true, domains: domains.length });
       }
       case "get-picks":
@@ -280,8 +325,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         // Only from a vendor page of a known product line.
         const host = (() => { try { return new URL(sender.url || sender.tab.url).hostname; } catch { return ""; } })();
         // if (!vendorDomains.includes(registrableDomain(host)) || !message.pick) return sendResponse({ ok: false });
-        if (!isVendorHost(host, vendorDomains) || !message.pick) return sendResponse({ ok: false }); // 1.6.3: alias sites too
-        const pick = cleanPick(message.pick, sender);
+        // if (!isVendorHost(host, vendorDomains) || !message.pick) return sendResponse({ ok: false }); // 1.6.3: alias sites too
+        // const pick = cleanPick(message.pick, sender);
+        if (!isVendorHost(host, vendorDomains, offDomains) || !message.pick) return sendResponse({ ok: false }); // 1.6.4
+        const pick = cleanPick(message.pick, sender, vendorDomains, offDomains);
         const visitId = await visitForSender(sender);
         if (visitId) pick.visitId = visitId;
         if (!pick.name && !pick.model) return sendResponse({ ok: false });
@@ -301,8 +348,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       case "add-picks": {
         const host = (() => { try { return new URL(sender.url || sender.tab.url).hostname; } catch { return ""; } })();
         // if (!vendorDomains.includes(registrableDomain(host)) || !Array.isArray(message.picks)) return sendResponse({ ok: false });
-        if (!isVendorHost(host, vendorDomains) || !Array.isArray(message.picks)) return sendResponse({ ok: false }); // 1.6.3
-        const kit = message.picks.slice(0, 20).map(raw => cleanPick(raw || {}, sender));
+        // if (!isVendorHost(host, vendorDomains) || !Array.isArray(message.picks)) return sendResponse({ ok: false }); // 1.6.3
+        // const kit = message.picks.slice(0, 20).map(raw => cleanPick(raw || {}, sender));
+        if (!isVendorHost(host, vendorDomains, offDomains) || !Array.isArray(message.picks)) return sendResponse({ ok: false }); // 1.6.4
+        const kit = message.picks.slice(0, 20).map(raw => cleanPick(raw || {}, sender, vendorDomains, offDomains));
         const visitId = await visitForSender(sender);
         if (visitId) kit.forEach(pick => { pick.visitId = visitId; });
         if (!kit.length || kit.some(p => !p.name && !p.model)) return sendResponse({ ok: false });
@@ -415,7 +464,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       case "capture-tab": {
         const host = (() => { try { return new URL(sender.url || sender.tab.url).hostname; } catch { return ""; } })();
         // if (!vendorDomains.includes(registrableDomain(host)) || !sender.tab) return sendResponse({ ok: false });
-        if (!isVendorHost(host, vendorDomains) || !sender.tab) return sendResponse({ ok: false }); // 1.6.3
+        // if (!isVendorHost(host, vendorDomains) || !sender.tab) return sendResponse({ ok: false }); // 1.6.3
+        if (!isVendorHost(host, vendorDomains, offDomains) || !sender.tab) return sendResponse({ ok: false }); // 1.6.4
         try {
           const shot = await chrome.tabs.captureVisibleTab(sender.tab.windowId, { format: "jpeg", quality: 80 });
           return sendResponse({ ok: true, dataUrl: await siteSizeShot(shot) });
@@ -429,7 +479,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       case "report-issue": {
         const host = (() => { try { return new URL(sender.url || sender.tab.url).hostname; } catch { return ""; } })();
         // if (!vendorDomains.includes(registrableDomain(host)) || !message.report) return sendResponse({ ok: false, error: "Not a vendor page" });
-        if (!isVendorHost(host, vendorDomains) || !message.report) return sendResponse({ ok: false, error: "Not a vendor page" }); // 1.6.3
+        // if (!isVendorHost(host, vendorDomains) || !message.report) return sendResponse({ ok: false, error: "Not a vendor page" }); // 1.6.3
+        if (!isVendorHost(host, vendorDomains, offDomains) || !message.report) return sendResponse({ ok: false, error: "Not a vendor page" }); // 1.6.4
         const pageUrl = sender.url || (sender.tab && sender.tab.url) || "";
         const { appSession } = await chrome.storage.session.get("appSession");
         const signIn = { ok: false, signIn: true, error: "Sign in to the Product Selector in this browser first" };
@@ -508,11 +559,14 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         const host = (() => { try { return new URL(sender.url || sender.tab.url).hostname; } catch { return ""; } })();
         // return sendResponse({ lines: siteLines[registrableDomain(host)] || [] });
         // 1.6.3: on an alias site, the lines of the brand's own site (the page sends its brand).
-        return sendResponse({ lines: siteLines[siteDomainOf(host, message.brand)] || [] });
+        // return sendResponse({ lines: siteLines[siteDomainOf(host, message.brand)] || [] });
+        // 1.6.4: on a site with a brand map (Admin > SmartAdd Sites), the lines of the page's brand.
+        return sendResponse({ lines: linesFor(siteLines, host, message.brand, vendorDomains, offDomains) });
       }
       case "popup-state":
         // return sendResponse({ vendorDomains, picks });
-        return sendResponse({ vendorDomains: [...vendorDomains, ...aliasDomains(vendorDomains)].sort(), picks }); // 1.6.3
+        // return sendResponse({ vendorDomains: [...vendorDomains, ...aliasDomains(vendorDomains)].sort(), picks }); // 1.6.3
+        return sendResponse({ vendorDomains: [...new Set([...vendorDomains, ...aliasDomains(vendorDomains, offDomains)])].sort(), picks }); // 1.6.4
       case "clear-picks": {
         if (sender.id !== chrome.runtime.id || sender.tab) return sendResponse({ ok: false }); // the popup only
         await chrome.storage.local.set({ picks: [] });

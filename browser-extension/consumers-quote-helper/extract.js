@@ -136,6 +136,35 @@
     return items;
   }
 
+  // 1.6.4 (Admin > SmartAdd Sites, 12/18): the brand a product page names in its schema.org Product (or ProductGroup)
+  // brand, as text or { name }. A site added in the Product Selector with a brand map files each page by it, with no
+  // site rule of its own. "" when no Product names one.
+  function jsonLdBrand(blocks) {
+    const nameOf = b => (Array.isArray(b) ? nameOf(b[0]) : typeof b === "string" ? b : b && typeof b === "object" ? b.name : "");
+    const find = o => {
+      if (!o || typeof o !== "object") return "";
+      if (Array.isArray(o)) {
+        for (const x of o) { const f = find(x); if (f) return f; }
+        return "";
+      }
+      const t = types(o);
+      if ((t.includes("Product") || t.includes("ProductGroup")) && o.brand) {
+        const b = text(nameOf(o.brand));
+        if (b) return b;
+      }
+      return o["@graph"] ? find(o["@graph"]) : "";
+    };
+    for (const raw of blocks || []) {
+      try {
+        const b = find(typeof raw === "string" ? JSON.parse(raw) : raw);
+        if (b) return b;
+      } catch {
+        // a malformed block is skipped
+      }
+    }
+    return "";
+  }
+
   const ogTitle = meta => text(meta["og:title"]).replace(/\s*\|.*$/, "");
 
   // Open Graph product tags, used only when the page has no JSON-LD or microdata product.
@@ -769,6 +798,7 @@
     registrableDomain, pickDefault, text, number, suggestType, printedPrice, breadcrumbs, guessFinish, collDesc,
     descName, discontinued, words, guessCollection, // 1.5.3
     issueReport, // 1.5.7
+    jsonLdBrand, // 1.6.4
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.ConsumersExtract = api;
