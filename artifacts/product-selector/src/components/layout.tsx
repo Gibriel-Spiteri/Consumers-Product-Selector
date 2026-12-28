@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useMemo } from "react";
 import { Link, useLocation } from "wouter";
 import { Search, Loader2, ChevronRight, ChevronDown, Package, Folders, Copy, Check, ClipboardList, LogOut, Settings, BookOpen, Flag, Menu, X, Puzzle } from "lucide-react";
 import { ReportIssueModal } from "@/components/report-issue-modal";
+import { AppSignInDot } from "@/components/sign-in-dot";
 import { useQuoteList } from "@/context/quote-list-context";
 import { useVendorPicks } from "@/context/vendor-picks-context";
 import { useAuth } from "@/context/auth-context";
@@ -396,7 +397,10 @@ export default function Layout({ children }: { children: React.ReactNode }) {
         {/* Top row: logo | search | actions */}
         <div className="max-w-screen-xl mx-auto px-6 h-[65px] flex items-center gap-4 relative">
           <Link href="/" className="flex items-baseline gap-1 shrink-0 group">
-            <HeaderLogo />
+            <span className="relative">
+              <HeaderLogo />
+              <AppSignInDot />
+            </span>
             <span className="font-semibold text-amber-500 tracking-widest uppercase hidden sm:block text-[16px]">
               Product Selector
             </span>
