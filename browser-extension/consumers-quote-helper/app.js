@@ -54,7 +54,11 @@
       sendSession(); // 1.5.8: just signed in
     }
     if (data.type === "pick-done" && typeof data.id === "string") ask({ type: "pick-done", id: data.id }).then(sendPicks);
-    if (data.type === "vendor-sites" && Array.isArray(data.sites)) ask({ type: "vendor-sites", sites: data.sites.slice(0, 1000) });
+    // if (data.type === "vendor-sites" && Array.isArray(data.sites)) ask({ type: "vendor-sites", sites: data.sites.slice(0, 1000) });
+    // 1.6.4: and the sites an admin turned off in Admin > SmartAdd Sites (an older Product Selector sends none).
+    if (data.type === "vendor-sites" && Array.isArray(data.sites)) {
+      ask({ type: "vendor-sites", sites: data.sites.slice(0, 1000), offDomains: Array.isArray(data.offDomains) ? data.offDomains.slice(0, 500) : [] });
+    }
     if (data.type === "open-vendor") {
       // Refresh identity before opening; never attach a previous employee's visit.
       let token = "";

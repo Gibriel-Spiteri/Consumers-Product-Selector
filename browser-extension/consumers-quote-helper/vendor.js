@@ -238,8 +238,30 @@
   let siteLines = []; // this vendor's product lines and their special-order Types, from the Product Selector
 
   // 1.6.3: the brand a multi-brand site (dfcpro.com) shows for this page, which picks its product lines.
+  // function siteBrand() {
+  //   try { return siteRule && siteRule.brand ? X.text(siteRule.brand()) : ""; } catch { return ""; }
+  // }
+  // 1.6.4 (Admin > SmartAdd Sites, 12/18): and on any other site, the brand the page names the usual way (schema.org
+  // Product brand in JSON-LD or microdata, or a product:brand meta tag), so a multi-brand site added in the Product
+  // Selector with a brand map needs no rule here when its pages say their brand.
   function siteBrand() {
-    try { return siteRule && siteRule.brand ? X.text(siteRule.brand()) : ""; } catch { return ""; }
+    try {
+      const own = siteRule && siteRule.brand ? X.text(siteRule.brand()) : "";
+      if (own) return own;
+      const blocks = [...document.querySelectorAll('script[type="application/ld+json"]')].map(s => s.textContent || "");
+      const ld = X.jsonLdBrand(blocks);
+      if (ld) return ld;
+      const micro = document.querySelector('[itemtype*="schema.org/Product"] [itemprop="brand"]');
+      if (micro) {
+        const n = micro.querySelector('[itemprop="name"]');
+        const v = micro.getAttribute("content") || (n ? n.getAttribute("content") || n.textContent : micro.textContent);
+        if (X.text(v)) return X.text(v);
+      }
+      const meta = document.querySelector('meta[property="product:brand"], meta[property="og:brand"], meta[itemprop="brand"]');
+      return meta ? X.text(meta.getAttribute("content")) : "";
+    } catch {
+      return "";
+    }
   }
 
   async function loadSiteLines() {
